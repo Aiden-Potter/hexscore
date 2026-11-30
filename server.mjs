@@ -5,19 +5,25 @@ import {readFile} from 'node:fs/promises';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {openStore} from './lib/store.mjs';
 import {openAuth} from './lib/auth.mjs';
+import {createWeGame} from './lib/providers/wegame.mjs';
+import {openCollector} from './lib/collector.mjs';
 import {fail,text,gameId,number,upsertReview,mergeReport,validateBackup} from './lib/domain.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const UPSTREAM='https://box.hexdata.com.cn';
 const MAX_BODY=8*1024*1024;
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8'};
-export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch=fetch,publicOrigin='',inviteCode=''}={}) {
+export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch=fetch,publicOrigin='',inviteCode='',wegameCookieFile='',wegameFetch=fetch,collectorInterval=0,wegameMinGapMs=1200}={}) {
   const external=publicOrigin?new URL(publicOrigin):null;
   if(external&&(external.protocol!=='https:'||external.pathname!=='/'||external.search||external.hash||external.username||external.password))throw new Error('HEXSCORE_PUBLIC_ORIGIN 必须是 HTTPS 根域名，例如 https://hex.example.com');
   if(external&&(inviteCode.length<16||inviteCode.startsWith('REPLACE_')))throw new Error('公网模式需要设置真实的至少 16 位 HEXSCORE_INVITE_CODE');
   const secure=external?'; Secure':'';
   const store=await openStore(dataDir);
   const auth=await openAuth(dataDir);
+  const championData=JSON.parse(await readFile(path.join(ROOT,'lib','champions.json'),'utf8'));
+  const wegame=createWeGame({cookieFile:wegameCookieFile,request:wegameFetch,minGapMs:wegameMinGapMs});
+  const collector=await openCollector({store,directory:dataDir,source:wegame,intervalSeconds:collectorInterval,champions:championData.names});
+  const candidates=new Map();
   const writeKey=randomBytes(32).toString('hex');
   const sessions=new Map(),attempts=new Map();
   let pulling=false;
@@ -56,7 +62,7 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
         if(req.method==='GET'&&route==='/api/state'){
           const state=store.read();
           if(!user){const ids=new Set(state.players.filter(p=>p.demo).map(p=>p.id));state.players=state.players.filter(p=>p.demo);state.matches=state.matches.filter(m=>ids.has(m.playerId));state.reviews=state.reviews.filter(r=>ids.has(r.playerId)&&r.authorId.startsWith('sample-author-'));}
-          return send(200,{...state,profile:user??{id:'guest',name:'访客'},user,hasAccounts:auth.count()>0,requiresInvite:!!inviteCode,hosted:!!external,writeKey,connected:!!currentSession?.hexToken});
+          return send(200,{...state,profile:user??{id:'guest',name:'访客'},user,hasAccounts:auth.count()>0,requiresInvite:!!inviteCode,hosted:!!external,writeKey,connected:!!currentSession?.hexToken,collector:user?collector.status():undefined});
         }
         if(req.method==='POST'&&(route==='/api/auth/login'||route==='/api/auth/register')){
           const key=req.socket.remoteAddress??'local';const recent=(attempts.get(key)??[]).filter(t=>Date.now()-t<60000);if(recent.length>=15)fail('尝试过于频繁，请一分钟后重试',429);recent.push(Date.now());attempts.set(key,recent);
@@ -68,6 +74,40 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
         }
         if(req.method==='POST'&&route==='/api/auth/logout'){sessions.delete(sid);return send(200,{ok:true},undefined,{'Set-Cookie':`hexscore_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`});}
         if(!user)fail('请先登录自己的账号',401);
+        if(route.startsWith('/api/collector/')){
+          if(user.role!=='admin')fail('仅管理员可以配置和运行采集器',403);
+          if(req.method!=='POST')fail('不支持此请求',405);
+          if(route==='/api/collector/run'){
+            collector.run(body.playerId).catch(()=>{});return send(202,{ok:true,status:collector.status()});
+          }
+          if(route==='/api/collector/resume'){await collector.resume();return send(200,{ok:true});}
+          if(route==='/api/collector/pause'){await collector.pause();return send(200,{ok:true});}
+          if(route==='/api/collector/search'){
+            const p=store.read().players.find(p=>p.id===body.playerId&&!p.demo);if(!p)fail('请选择真实车队成员');
+            for(const [key,c]of candidates)if(c.expires<Date.now()||c.playerId===p.id)candidates.delete(key);
+            if(candidates.size>500)fail('待确认角色过多，请稍后再查询',429);
+            const found=await collector.inspect(async()=>{
+              const list=await wegame.search(p.gameId),rows=[];
+              // Return all region choices without making a profile request for every search hit.
+              for(const c of list){const token=randomUUID();candidates.set(token,{...c,playerId:p.id,userId:user.id,expires:Date.now()+600000});rows.push({token,area:c.area});}
+              return rows;
+            });return send(200,{ok:true,candidates:found});
+          }
+          if(route==='/api/collector/preview'){
+            const c=candidates.get(body.token);if(!c||c.expires<Date.now()||c.userId!==user.id)fail('候选角色已过期，请重新查询');
+            const profile=await collector.inspect(()=>wegame.profile(c));c.profile=profile;return send(200,{ok:true,profile:{name:profile.name,area:profile.area},token:body.token});
+          }
+          if(route==='/api/collector/bind'){
+            const c=candidates.get(body.token);if(!c?.profile||c.expires<Date.now()||c.userId!==user.id)fail('请先查询并确认角色资料');
+            await store.mutate(s=>{
+              const p=s.players.find(p=>p.id===c.playerId&&!p.demo);if(!p)fail('车队成员已不存在');
+              if(s.players.some(other=>other.id!==p.id&&other.wegame?.id===c.id&&other.wegame?.area===c.area))fail('该角色已绑定其他车队成员');
+              if(p.wegame&&(p.wegame.id!==c.id||p.wegame.area!==c.area)&&s.matches.some(m=>m.playerId===p.id&&m.source==='wegame'))fail('已有该绑定的战绩，不能直接换成另一角色，请添加新队友');
+              p.wegame=c.profile;
+            });candidates.delete(body.token);return send(200,{ok:true});
+          }
+          return send(404,{error:'采集接口不存在'});
+        }
         if(req.method==='GET'&&route==='/api/backup'){
           if(user.role!=='admin')fail('仅管理员可以导出车队备份',403);
           return send(200,store.read(),'application/json; charset=utf-8',{'Content-Disposition':'attachment; filename="hexscore-backup.json"'});
@@ -138,11 +178,14 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
       try{const content=await readFile(path.join(ROOT,'public',staticPath));send(200,content,mime[path.extname(staticPath)]??'application/octet-stream');}catch(e){if(e.code==='ENOENT')fail('资源不存在',404);throw e;}
     }catch(e){send(e.status??500,{error:e.status?e.message:'本地保存失败，请检查磁盘空间和文件权限'});}
   });
-  return {server,store};
+  server.on('listening',()=>collector.start());
+  server.on('close',()=>{collector.stop().catch(()=>{});});
+  return {server,store,collector};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const port=Number(process.env.HEXSCORE_PORT||4878);
-  const {server}=await createServer({dataDir:process.env.HEXSCORE_DATA_DIR||path.join(ROOT,'data'),publicOrigin:process.env.HEXSCORE_PUBLIC_ORIGIN||'',inviteCode:process.env.HEXSCORE_INVITE_CODE||''});
+  const {server,collector}=await createServer({dataDir:process.env.HEXSCORE_DATA_DIR||path.join(ROOT,'data'),publicOrigin:process.env.HEXSCORE_PUBLIC_ORIGIN||'',inviteCode:process.env.HEXSCORE_INVITE_CODE||'',wegameCookieFile:process.env.HEXSCORE_WEGAME_COOKIE_FILE||'',collectorInterval:Number(process.env.HEXSCORE_COLLECT_INTERVAL_SECONDS||(process.env.HEXSCORE_WEGAME_COOKIE_FILE?'900':'0'))});
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await collector.stop();server.close();});
   server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`端口 ${port} 已占用。请打开已运行的应用，或设置 HEXSCORE_PORT 使用其他端口。`:e.message);process.exitCode=1;});
   server.listen(port,'127.0.0.1',()=>console.log(`海克斯局后评分\nLocal: http://127.0.0.1:${port}\n数据目录: ${process.env.HEXSCORE_DATA_DIR||path.join(ROOT,'data')}`));
 }

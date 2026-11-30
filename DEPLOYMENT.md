@@ -196,3 +196,6 @@ sudo systemctl start hexscore
 ## 交付验收格式
 
 接手 agent 应汇报：最终 HTTPS 地址、运行版本、服务名和数据路径、管理员是否由用户建立、两账号评分/评论同步结果、真实 Hexdata 接入是否已验证、备份与恢复验证结果，以及仍未完成的条目。不得把“本地测试通过”写成“香港服务器部署通过”。
+# 自建采集补充
+
+自建采集路线仍在验证。先阅读 [Hexdata / HexBox 研究](docs/HEXDATA-RESEARCH.md)：官方助手包包含 LCU / SGP 与管理员查询代理线索，网站后台认证生命周期尚未知。仓库已实现的 WeGame 适配器只是独立候选，其配置、人工续期边界及实网验收见 [docs/COLLECTOR.md](docs/COLLECTOR.md)。不自动要求用户配置 WeGame，不将其描述为 Hexdata 的做法。部署网站成功不代表真实战绩源已接通。新增 `data/collector.json` 需要随数据目录备份，凭据文件单独安全配置，不能提交到 Git。
