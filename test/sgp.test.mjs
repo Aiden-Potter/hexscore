@@ -56,6 +56,18 @@ test('SGP honors Retry-After without another upstream request',async t=>{
   await assert.rejects(source.history(identity),e=>e.code==='rate_limited');assert.equal(calls,1);
 });
 
+test('real CN empty legacy names remain explicit and never impersonate a verified game name',async t=>{
+  const source=createSgp({minGapMs:0,credentialLoader:async()=>({version:1,regions:{HN1:{leagueSessionToken:'synthetic-session-token'}}}),request:async()=>json([{puuid:identity.puuid,name:''}])});
+  const profile=await source.profile(identity);
+  assert.equal(profile.name,undefined);assert.equal(profile.nameUnavailable,true);assert.equal(profile.puuid,identity.puuid);
+  const {q,store,directory}=await seed(t);
+  const jobId=await q.verify('player-me',identity);await q.complete({...await claim(q),profile});await q.bind(jobId);
+  const restored=await openStore(directory);assert.equal(restored.read().players[0].sgp.nameUnavailable,true);assert.equal(store.read().players[0].sgp.name,undefined);
+  await q.stop();
+  const malformed=createSgp({minGapMs:0,credentialLoader:async()=>({version:1,regions:{HN1:{leagueSessionToken:'synthetic-session-token'}}}),request:async()=>json([{puuid:identity.puuid}])});
+  await assert.rejects(malformed.profile(identity),e=>e.code==='contract_changed');
+});
+
 test('SGP normalization checks identity, shard and match id and never invents a score',()=>{
   const player={id:'player-me',sgp:identity};
   const other=row(900002);other.json.queueId=450;
