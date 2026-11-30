@@ -7,13 +7,16 @@ import {openStore} from './lib/store.mjs';
 import {openAuth} from './lib/auth.mjs';
 import {createWeGame} from './lib/providers/wegame.mjs';
 import {openCollector} from './lib/collector.mjs';
+import {openQueryQueue} from './lib/query-queue.mjs';
+import {authorizedNode} from './lib/node-key.mjs';
+import {SGP_REGIONS} from './lib/sgp-contract.mjs';
 import {fail,text,gameId,number,upsertReview,mergeReport,validateBackup} from './lib/domain.mjs';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const UPSTREAM='https://box.hexdata.com.cn';
 const MAX_BODY=8*1024*1024;
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.json':'application/json; charset=utf-8'};
-export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch=fetch,publicOrigin='',inviteCode='',wegameCookieFile='',wegameFetch=fetch,collectorInterval=0,wegameMinGapMs=1200}={}) {
+export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch=fetch,publicOrigin='',inviteCode='',wegameCookieFile='',wegameFetch=fetch,collectorInterval=0,wegameMinGapMs=1200,nodeKeyFile='',sgpInterval=0}={}) {
   const external=publicOrigin?new URL(publicOrigin):null;
   if(external&&(external.protocol!=='https:'||external.pathname!=='/'||external.search||external.hash||external.username||external.password))throw new Error('HEXSCORE_PUBLIC_ORIGIN 必须是 HTTPS 根域名，例如 https://hex.example.com');
   if(external&&(inviteCode.length<16||inviteCode.startsWith('REPLACE_')))throw new Error('公网模式需要设置真实的至少 16 位 HEXSCORE_INVITE_CODE');
@@ -23,6 +26,7 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
   const championData=JSON.parse(await readFile(path.join(ROOT,'lib','champions.json'),'utf8'));
   const wegame=createWeGame({cookieFile:wegameCookieFile,request:wegameFetch,minGapMs:wegameMinGapMs});
   const collector=await openCollector({store,directory:dataDir,source:wegame,intervalSeconds:collectorInterval,champions:championData.names});
+  const queries=await openQueryQueue({store,directory:dataDir,configured:!!nodeKeyFile,intervalSeconds:sgpInterval,champions:championData.names});
   const candidates=new Map();
   const writeKey=randomBytes(32).toString('hex');
   const sessions=new Map(),attempts=new Map();
@@ -51,18 +55,28 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
       const currentSession=sessions.get(sid),user=auth.get(currentSession?.userId);
       if(route.startsWith('/api/')){
         if(req.method==='GET'&&route==='/api/health')return send(200,{app:'hexscore-local',status:'ok'});
+        const nodeRoute=route.startsWith('/api/worker/');
+        if(nodeRoute&&!(await authorizedNode(nodeKeyFile,req.headers.authorization)))fail('采集节点认证失败',401);
         let body={};
         if(req.method!=='GET'){
-          if(req.headers['x-hexscore-key']!==writeKey)fail('页面已过期，请刷新后重试',403);
+          if(!nodeRoute&&req.headers['x-hexscore-key']!==writeKey)fail('页面已过期，请刷新后重试',403);
           if(!req.headers['content-type']?.startsWith('application/json'))fail('请求需要 JSON 格式',415);
           let size=0;const chunks=[];
           for await(const chunk of req){size+=chunk.length;if(size>MAX_BODY)fail('文件不能超过 8 MB',413);chunks.push(chunk);}
           try{body=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}catch{fail('JSON 格式不正确');}
+          if(!body||typeof body!=='object'||Array.isArray(body))fail('请求需要 JSON 对象');
+        }
+        if(nodeRoute){
+          if(req.method!=='POST')fail('不支持此请求',405);
+          if(route==='/api/worker/poll')return send(200,await queries.poll(body));
+          if(route==='/api/worker/complete')return send(200,await queries.complete(body));
+          if(route==='/api/worker/fail')return send(200,await queries.failure(body));
+          return send(404,{error:'节点接口不存在'});
         }
         if(req.method==='GET'&&route==='/api/state'){
           const state=store.read();
           if(!user){const ids=new Set(state.players.filter(p=>p.demo).map(p=>p.id));state.players=state.players.filter(p=>p.demo);state.matches=state.matches.filter(m=>ids.has(m.playerId));state.reviews=state.reviews.filter(r=>ids.has(r.playerId)&&r.authorId.startsWith('sample-author-'));}
-          return send(200,{...state,profile:user??{id:'guest',name:'访客'},user,hasAccounts:auth.count()>0,requiresInvite:!!inviteCode,hosted:!!external,writeKey,connected:!!currentSession?.hexToken,collector:user?collector.status():undefined});
+          return send(200,{...state,profile:user??{id:'guest',name:'访客'},user,hasAccounts:auth.count()>0,requiresInvite:!!inviteCode,hosted:!!external,writeKey,connected:!!currentSession?.hexToken,collector:user?collector.status():undefined,queries:user?queries.status():undefined,sgpRegions:user?Object.keys(SGP_REGIONS):undefined});
         }
         if(req.method==='POST'&&(route==='/api/auth/login'||route==='/api/auth/register')){
           const key=req.socket.remoteAddress??'local';const recent=(attempts.get(key)??[]).filter(t=>Date.now()-t<60000);if(recent.length>=15)fail('尝试过于频繁，请一分钟后重试',429);recent.push(Date.now());attempts.set(key,recent);
@@ -74,6 +88,16 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
         }
         if(req.method==='POST'&&route==='/api/auth/logout'){sessions.delete(sid);return send(200,{ok:true},undefined,{'Set-Cookie':`hexscore_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`});}
         if(!user)fail('请先登录自己的账号',401);
+        if(route.startsWith('/api/sgp/')){
+          if(user.role!=='admin')fail('仅管理员可以配置和运行采集节点',403);
+          if(req.method!=='POST')fail('不支持此请求',405);
+          if(route==='/api/sgp/run')return send(202,{ok:true,jobs:await queries.enqueue(body.playerId)});
+          if(route==='/api/sgp/verify')return send(202,{ok:true,jobId:await queries.verify(body.playerId,{region:body.region,puuid:body.puuid})});
+          if(route==='/api/sgp/bind'){await queries.bind(body.jobId);return send(200,{ok:true});}
+          if(route==='/api/sgp/pause'){await queries.pause();return send(200,{ok:true});}
+          if(route==='/api/sgp/resume'){await queries.resume();return send(200,{ok:true});}
+          return send(404,{error:'SGP 接口不存在'});
+        }
         if(route.startsWith('/api/collector/')){
           if(user.role!=='admin')fail('仅管理员可以配置和运行采集器',403);
           if(req.method!=='POST')fail('不支持此请求',405);
@@ -178,14 +202,14 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
       try{const content=await readFile(path.join(ROOT,'public',staticPath));send(200,content,mime[path.extname(staticPath)]??'application/octet-stream');}catch(e){if(e.code==='ENOENT')fail('资源不存在',404);throw e;}
     }catch(e){send(e.status??500,{error:e.status?e.message:'本地保存失败，请检查磁盘空间和文件权限'});}
   });
-  server.on('listening',()=>collector.start());
-  server.on('close',()=>{collector.stop().catch(()=>{});});
-  return {server,store,collector};
+  server.on('listening',()=>{collector.start();queries.start();});
+  server.on('close',()=>{collector.stop().catch(()=>{});queries.stop().catch(()=>{});});
+  return {server,store,collector,queries};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const port=Number(process.env.HEXSCORE_PORT||4878);
-  const {server,collector}=await createServer({dataDir:process.env.HEXSCORE_DATA_DIR||path.join(ROOT,'data'),publicOrigin:process.env.HEXSCORE_PUBLIC_ORIGIN||'',inviteCode:process.env.HEXSCORE_INVITE_CODE||'',wegameCookieFile:process.env.HEXSCORE_WEGAME_COOKIE_FILE||'',collectorInterval:Number(process.env.HEXSCORE_COLLECT_INTERVAL_SECONDS||(process.env.HEXSCORE_WEGAME_COOKIE_FILE?'900':'0'))});
-  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await collector.stop();server.close();});
+  const {server,collector,queries}=await createServer({dataDir:process.env.HEXSCORE_DATA_DIR||path.join(ROOT,'data'),publicOrigin:process.env.HEXSCORE_PUBLIC_ORIGIN||'',inviteCode:process.env.HEXSCORE_INVITE_CODE||'',wegameCookieFile:process.env.HEXSCORE_WEGAME_COOKIE_FILE||'',collectorInterval:Number(process.env.HEXSCORE_COLLECT_INTERVAL_SECONDS||(process.env.HEXSCORE_WEGAME_COOKIE_FILE?'900':'0')),nodeKeyFile:process.env.HEXSCORE_NODE_KEY_FILE||'',sgpInterval:Number(process.env.HEXSCORE_SGP_INTERVAL_SECONDS||(process.env.HEXSCORE_NODE_KEY_FILE?'900':'0'))});
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await Promise.all([collector.stop(),queries.stop()]);server.close();});
   server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`端口 ${port} 已占用。请打开已运行的应用，或设置 HEXSCORE_PORT 使用其他端口。`:e.message);process.exitCode=1;});
   server.listen(port,'127.0.0.1',()=>console.log(`海克斯局后评分\nLocal: http://127.0.0.1:${port}\n数据目录: ${process.env.HEXSCORE_DATA_DIR||path.join(ROOT,'data')}`));
 }

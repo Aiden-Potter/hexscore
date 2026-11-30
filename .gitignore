@@ -3,6 +3,7 @@ data/
 *.cookies
 *.har
 secrets/
+*credentials.json
 *.log
 node_modules/
 .env

@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "description": "海克斯局后评分 · 本地版",
-  "scripts": {"start": "node server.mjs", "test": "node --test test/*.test.mjs"},
+  "scripts": {"start": "node server.mjs", "worker": "node worker.mjs", "test": "node --test test/*.test.mjs"},
   "engines": {"node": ">=22"}
 }
