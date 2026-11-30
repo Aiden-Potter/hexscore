@@ -74,3 +74,18 @@
 ## 检查方法与范围
 
 网站脚本使用静态文本检查，安装包身份由 REA `open_binary` 确认；NSIS 解码及上述字节字符串检查由本地只读 Python 脚本完成。REA 的完整 JavaScript 图分析耗时较长，已中止，没有据此声称调用链或动态行为已验证。安装包未执行，没有安装系统代理或证书，没有读取用户的 QQ / WeGame / 游戏会话凭据。包体和解出的可执行文件均留在临时研究目录，不进入本项目仓库。
+# 2026-12-01：海斗分接入边界
+
+本次只检查官网公开前端和一次无凭据请求，未登录、未绕过限制、未查询批量战绩。
+
+- 官网 `https://hexdata.com.cn/matchmaking-position` 的已留存主 bundle 中，`Qy`（字符位置约 1118098）调用 `POST /v1/public/score-report`，参数为 `{gameId}` 或 `{useBoundIdentity:true}`；`Zy` 使用官网会话和 `https://box.hexdata.com.cn`。`Gy` / `Uy` 解析 `report` 与 `allowance`。
+- 在普通服务端请求中，真实返回为 **HTTP 403**、`{"error":"web_lookup_only","message":"仅支持在官网查询，不支持机器人或脚本调用。"}`。这与缺少登录的 401 不同，因此本项目不新增自动查分请求，也不以伪装请求绕过限制。旧版实验连接代码不能视为已验证可用的自动接入能力。
+- `report.schemaVersion` 仍为 `hexdata-public-match-report-v1`。目标玩家使用 `targetEstimate`（`status:ready`），同局玩家使用 `recentMatches[].teams[].participants[].currentEstimate`。估分包含 `score/confidence/basis/evidenceThrough` 等，生成时间为 `report.generatedAt`。隐藏玩家不读取，缺少分数显示“未获取”。
+- `matchHexScore` 是本局评分；`currentEstimate.score` 是当前海斗分。两者不可替代。官网说明：同局列表展示当前估分，并非该局发生时的历史分数。
+- [官网方法说明](https://hexdata.com.cn/articles/matchmaking-position)将海斗分描述为根据同局共现结构得到的第三方估分，且只在同一服务器内可比；不应标成 Riot 官方隐藏分。
+
+实现：`lib/haidou.mjs` 仅解析用户已经导入的报告，把双方可见玩家的估分存入 `state.haidouEstimates`。缓存以大区代码与完整游戏名 `name#tag` 为键，保留生成时间较新的记录；不会因为报告里出现某玩家就把他加入车队，也不会将缺失值转换为 0。旧备份没有此字段时按空数组读取，导出/导入会保留缓存。
+
+已验证的代码大区示例为 `HN1`；SGP/本机对局 ID 为 `sgp:HN1:<gameId>`，Hexdata 导入 ID 为 `hexdata:HN1:<gameId>`。WeGame 的数字大区不能直接当作 Hexdata 大区代码比较。UI 应使用已知同大区缓存或同大区成员的已有 `estimate`，否则显示未获取并提供官网查分入口。
+
+静态证据：主 bundle SHA-256 `da05372c72ced273d88f7d1f0ee9e58a201478c790bf052cf3a849d3826b4d99`。本次未取得任何真人估分的新响应，测试数据仅用于解析、去重、隐私字段及备份回归。

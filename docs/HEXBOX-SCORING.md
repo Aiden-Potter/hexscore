@@ -1,10 +1,95 @@
-# HexBox 1.1.4 评分观察
+# HexBox 1.1.4 本局评分：静态恢复记录
 
-本次只做静态检查，没有运行安装器。原生 `record-8.exe` SHA256：`dad9468457e9a190cdc22f44e2c985e0ed9a28ca9fab1cbdd0a3e27ad5359abc`。
+本文件记录 **本局表现评分**，与海斗匹配水平估计、英雄/装备/强化符文推荐 HexScore 分开。
 
-- `crates\shared-types\src\hex_score.rs` 位于字节偏移 50297925；邻接维度字符串位于 50297802：`kill_participation`、`damage`、`gold`、`push`、`pressure`、`control_duration`、`utility`、`death_time`。
-- 同一制品包含伤害、承伤、减伤、对队友治疗/护盾、控制、阵亡时长、推塔及 `team_total_*`、`v3_available_fields` 等字段。
-- [HexBox 官方介绍](https://hexdata.com.cn/hexbox) 和官网前端区分单局 `matchHexScore` 与匹配水平「海斗分」。[匹配位置研究](https://hexdata.com.cn/articles/matchmaking-position) 的谱方法不属于单局表现公式。
-- 强化推荐的 `base_hex_score` / `context_hex_score` 是另一个推荐系统。
+## 证据与范围
 
-可验证结论仅是制品含有本地评分模块路径和多维数据线索。REA 反编译提供器未配置，本次无法恢复函数级权重和归一化实现。维度字符串不证明实际运行时如何使用各项。本项目 impact-v2 是独立可解释模型，不宣称兼容或复刻原算法。
+- 样本：官方 HexBox 1.1.4 安装包中提取的 `record-8.exe`，未运行安装器或主程序。
+- 主程序 SHA256：`dad9468457e9a190cdc22f44e2c985e0ed9a28ca9fab1cbdd0a3e27ad5359abc`。
+- 安装包 SHA256：`4fb9f5d2414d95188ac27564294e80b2b379677cdab6b046cd106abf19aa0639`。
+- PE image base：`0x140000000`。`.pdata` 给出的评分函数范围为 **`0x141235500`—`0x1412372f2`（末端不含）**。
+- 字符串 `crates\shared-types\src\hex_score.rs` 位于文件偏移 `50297897`；维度名序列位于 `50297802`，VA `0x142ff91ca`。函数代码内直接比较 `kill_participation / damage / gold / push / pressure / control_duration / hard_control / utility / death_time`。
+- 已确认直接调用点：`0x1407d06d7`、`0x140c4ca93`、`0x141237c17`、`0x141237e85`、`0x141238067`。后面三个在 `0x141237300`—`0x14123911f` 的参与者/队伍聚合函数内。
+- 分析工具为本机已有 Python + pefile 2024.8.26、Capstone 5.0.7；仅解析 PE 文件、读取 `.pdata` 与反汇编。REA 的 native provider 未配置，未伪称获得反编译源码。
+- 本机详细反汇编：`<临时研究目录>/hexdata-research/score-candidate.asm`；调用者为同目录的 `score-caller-141237300.asm`、`score-caller-1407cfc10.asm`、`score-caller-140c4c340.asm`。
+
+这是从实际机器指令恢复的公式，不只是根据维度名称自拟权重；但未执行目标程序进行逐指令比对。`public/hexbox-score.js` 是独立 JavaScript 重写，保留 `rawScore`；界面整数采用 `Math.round`。它不是官方授权服务。
+
+## 输入映射
+
+评分函数第二参数为个人浮点统计，第三参数为队伍总量，第四参数为可用字段列表。团队聚合函数按相同 `teamId` 累加，不混入敌方。
+
+| 个人结构偏移 | 统计 |
+| --- | --- |
+| `0x00 / 0x08 / 0x10` | 击杀 / 死亡 / 助攻 |
+| `0x18 / 0x20` | 对英雄伤害 / 对所有目标伤害 |
+| `0x28 / 0x30 / 0x38` | 承受伤害 / 金币 / 自我减伤 |
+| `0x40 / 0x48 / 0x50` | 硬控次数 / 控制英雄时长 / 总控制时长（保留统计、不直接加分） |
+| `0x58 / 0x60 / 0x68` | 对队友治疗 / 对队友护盾 / 阵亡总时长 |
+| `0x70` | 胜利布尔值 |
+
+队伍结构 `0x00 / 0x08 / 0x10 / 0x18 / 0x20 / 0x28 / 0x30 / 0x38 / 0x40` 分别为击杀、英雄伤害、承伤、金币、非英雄伤害、承伤加减伤、控制英雄时长、治疗加护盾、阵亡时长总和。队伍治疗总和不作为本公式治疗贡献的分母。
+
+项目输入使用 `m.context.roster` 完整同队五人及 `m.teamId`；原始字段放在 `details`。关键字段为 `totalDamageDealtToChampions`、`totalDamageDealt`、`totalDamageTaken`、`damageSelfMitigated`、`goldEarned`、`timeCCingOthers`、`enemyChampionImmobilizations`、`totalHealsOnTeammates`、`totalDamageShieldedOnTeammates`、`totalTimeSpentDead`。
+
+## 恢复公式
+
+定义 `R(x,a,b) = clamp((x-a)/(b-a), 0, 1)`。各占比先截断至 `[0,1]`；分母必须为正。
+
+- `KDA = (击杀+助攻)/max(1,死亡)`。
+- `KP = (击杀+助攻)/全队击杀`。
+- `D = 个人英雄伤害/全队英雄伤害`。
+- `G = 个人金币/全队金币`；经济转化 `E = D/G`。
+- `PUSH = max(总伤害-英雄伤害,0)/全队同项总和`，**不是推塔伤害占比**。
+- `PRESSURE = (承伤+自我减伤)/全队同项总和`。
+- `CC = 个人控制英雄时长/全队控制英雄时长`。
+- `HARD_CC = enemyChampionImmobilizations` 原始次数。
+- `UTILITY = (对队友治疗+对队友护盾)/全队承受伤害`。
+- `DEAD = 个人阵亡总时长/全队阵亡总时长`，**不是除以对局时长**。
+
+| 加分项 | 公式 | 可用权重 | 核心指令地址 |
+| --- | --- | ---: | --- |
+| KDA | `6*R(KDA,1,6)` | 6 | `0x141236943`—`0x141236976` |
+| 胜利 | 胜利 4，否则 0 | 4 | `0x141235a70`、`0x141236e50` |
+| 参团 | `6*R(KP,.35,.75)` | 6 | `0x14123699f`—`0x141236a02`、`0x141236e50` |
+| 伤害转化 | `16*R(E,.75,1.65)` | 16 | `0x141236a52`—`0x141236aac`、`0x141236e68` |
+| 伤害占比 | `16*R(D,.12,.35)` | 16 | `0x141236ac0`—`0x141236aef`、`0x141236eab` |
+| 非英雄伤害 | `6*R(PUSH,0,.35)` | 6 | `0x141236b6c`—`0x141236bb0` |
+| 承压 | `14*R(PRESSURE,.12,.42)*(.75+.15*R(KP,.35,.75)+.06*R(D,.12,.35))` | 14 | `0x141236be9`—`0x141236c22`、`0x141236d99`、`0x141236e2b`—`0x141236f13` |
+| 控制时长 | `7*R(CC,0,.4)` | 7 | `0x141236cac`—`0x141236ce5` |
+| 硬控次数 | `2*R(HARD_CC,0,18)` | 2 | `0x141236d0c`—`0x141236d22` |
+| 队友治疗护盾 | `4*R(UTILITY,.02,.12)` | 4 | `0x141236d3a`—`0x141236d6f` |
+
+正向可用权重总计 **81**。基础分 **35** 不计入覆盖率。死亡扣分为 `7*R(DEAD,.3,.7)`，也不计入正向可用权重。
+
+令 `W` 为可用加分项的权重之和，`B` 为这些项的实际得分之和：
+
+```text
+coverage = W / 81
+rawScore = clamp(35 + B * 81 / W - deathPenalty, 0, 100)
+```
+
+归一与截断在 `0x141236fac`—`0x141237029` 可见。覆盖率不足 50%，或者击杀、死亡、助攻、英雄伤害全为零时不给分。死亡扣分在正向归一后减去。`W=81` 时原生代码直接使用未重标的总分，以避开多余浮点运算。
+
+伤害转化要求伤害/金币占比都可用且金币占比大于零。承压项要求承压、参团、伤害占比都可用。队伍总量为零意味着该比例不可用，而不是贡献为零。
+
+项目的安全适配额外要求同队五人、KDA 原始字段有效；缺字段不自动补零。原生历史输入有“无可用字段名单时按已有结构字段计算”的兼容分支，本项目不会将缺失 JSON 字段误当成真实零值。
+
+## 验证及限制
+
+`node --test test/hexbox-score.test.mjs` 覆盖完整人工统计向量、团队分母、阵亡时长、缺字段归一、非英雄伤害与推塔的区别、数据不足/无活动返回空值。
+
+完整人工向量的原始分为 `67.71614630779848`，整数为 68。实际截图对照测试可用以下命令启用，仅只读本地数据库，不提交玩家数据：
+
+```powershell
+$env:HEXBOX_VERIFY_LOCAL_SAMPLE = '1'
+node --test test/hexbox-score.test.mjs
+```
+
+首次检查截图的 25:52 对局时，旧数据库所有十人均缺 `totalDamageDealt` 与 `enemyChampionImmobilizations`，故覆盖率为 `73/81`。当时结果为 Pyke 62、Caitlyn 58、Varus 55、Akshan 63、Ryze 83、Tryndamere 61、Swain 59、Orianna 54、Gangplank 82、Ziggs 64；截图对应为 62、63、57、63、84、61、60、55、83、66。**该次部分数据对照不是十人精确一致验证**。完整截图测试在原始字段尚未补齐时明确跳过；补齐后执行精确断言，不能修改预期值来掩盖差异。
+
+未恢复/验证的边界包括非法浮点和极端溢出的全部 Rust 分支、所有模式专用调用路径、原版 UI 取整的具体实现，以及版本更新后的算法变化。当前对象仅为此 SHA256 对应的 1.1.4。
+
+## 2026-12-01 完整样本核对
+
+已从先前保存的原始 SGP 详情补齐 totalDamageDealt 与 challenges.enemyChampionImmobilizations。截图这局十位英雄的评分逐一吻合：派克62、女警63、韦鲁斯57、阿克尚63、瑞兹84、蛮王61、乌鸦60、发条55、船长83、炸弹人66。此样本字段覆盖率100%，本地截图回归测试7项全过，未跳过。仅此样本验证，不代表所有版本与所有对局均已核对。其他旧记录缺字段仍按恢复的原算法重标并显示覆盖率；重新上传可补齐。个人六维雷达保留独立复盘模型，与本局评分分开标注。
