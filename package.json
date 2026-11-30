@@ -1,0 +1,9 @@
+{
+  "name": "hexscore-local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "海克斯局后评分 · 本地版",
+  "scripts": {"start": "node server.mjs", "test": "node --test test/*.test.mjs"},
+  "engines": {"node": ">=22"}
+}
