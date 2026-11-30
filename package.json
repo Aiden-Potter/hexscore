@@ -1,9 +1,15 @@
 {
   "name": "hexscore-local",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "海克斯局后评分 · 本地版",
-  "scripts": {"start": "node server.mjs", "worker": "node worker.mjs", "test": "node --test test/*.test.mjs"},
-  "engines": {"node": ">=22"}
+  "description": "对局锐评 · 车队对局、组合胜率与赛后互评",
+  "scripts": {
+    "start": "node server.mjs",
+    "worker": "node worker.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

@@ -9,7 +9,7 @@ import {SGP_REGIONS,SgpError,normalizeSgp} from '../lib/sgp-contract.mjs';
 import {gameId as validateGameId} from '../lib/domain.mjs';
 
 function blocked(code){throw Object.assign(new Error(code),{probeCode:code});}
-async function readClientFlags(logFile){
+export async function readClientFlags(logFile){
   const handle=await open(logFile,'r');let data;
   try{const buffer=Buffer.alloc(128*1024);const {bytesRead}=await handle.read(buffer,0,buffer.length,0);data=buffer.subarray(0,bytesRead).toString('utf8');}finally{await handle.close();}
   const value=name=>data.match(new RegExp('--'+name+'(?:=| +)([^\\s"\\r\\n]+)'))?.[1];
@@ -18,7 +18,7 @@ async function readClientFlags(logFile){
   if(![port,riotPort].every(p=>Number.isInteger(p)&&p>0&&p<65536)||![token,riotToken].every(t=>typeof t==='string'&&/^[-a-zA-Z0-9_]{16,256}$/.test(t))||value('region')!=='TENCENT'||!Object.hasOwn(SGP_REGIONS,region))blocked('client_arguments_unavailable');
   return {port,riotPort,token,riotToken,region};
 }
-function localGet(port,token,route){
+export function localGet(port,token,route){
   return new Promise((resolve,reject)=>{
     // Riot's local client uses a self-signed certificate. This exception is confined
     // to this hardcoded loopback connection; public SGP uses normal TLS validation.
