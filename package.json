@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "对局锐评 · 车队对局、组合胜率与赛后互评",
+  "description": "瀵瑰眬閿愯瘎 路 杞﹂槦瀵瑰眬銆佺粍鍚堣儨鐜囦笌璧涘悗浜掕瘎",
   "scripts": {
     "start": "node server.mjs",
     "worker": "node worker.mjs",
@@ -11,5 +11,6 @@
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "license": "MIT"
 }

@@ -18,3 +18,12 @@ node_modules/
 coverage/
 .DS_Store
 Thumbs.db
+
+# Local archives, databases, browser sessions and diagnostics
+*.bundle
+*.sqlite
+*.sqlite3
+*.db
+*.dmp
+playwright-report/
+test-results/

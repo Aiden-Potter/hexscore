@@ -8,7 +8,7 @@
 
 ## 准备与结构
 
-需要服务器 IP、SSH 用户/端口及已有登录方式，域名与 DNS 管理权限。确认 80/443 的现有用途，复用现有反代，不覆盖其他站点。私有仓库 [Aiden-Potter/hexscore](https://github.com/Aiden-Potter/hexscore) 需要已有读取授权。凭据不进入 Git。
+需要服务器 IP、SSH 用户/端口及已有登录方式，域名与 DNS 管理权限。确认 80/443 的现有用途，复用现有反代，不覆盖其他站点。源码仓库 [Aiden-Potter/hexscore](https://github.com/Aiden-Potter/hexscore) 公开可读；运行数据不随源码发布。凭据不进入 Git。
 
 环境为 Linux + systemd、Node.js >=22、Caddy、git、tar。无第三方 npm 依赖，无构建步骤。安装来源：[Node 官方下载](https://nodejs.org/en/download)、[Caddy 官方文档](https://caddyserver.com/docs/install)。
 
