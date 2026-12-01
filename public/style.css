@@ -130,3 +130,12 @@
 .haidou-inline{display:inline-flex;align-items:center;gap:6px;color:#71899c;font-size:11px;background:#f0f5f8;border-radius:4px;padding:4px 7px;margin-top:7px;white-space:nowrap}.haidou-inline b{color:#43728a;font-size:14px}.game-card .scoreboard{min-width:920px}
 
 .project-notice{padding:12px 24px;text-align:center;font-size:11px;color:#94a0b3;background:#f5f6f8}.project-notice a{color:inherit;margin-left:8px}
+
+/* Match list: show the registered members who actually played this game. */
+.summary-middle{display:flex;align-items:center;flex-wrap:wrap;gap:16px 32px}
+.summary-match{min-width:0;max-width:100%}
+.summary-teammates{flex:1 1 160px;min-width:0}
+.summary-teammates>small{display:block;margin-bottom:8px;font-size:10px;color:#929eaf}
+.summary-teammates>div{display:flex;flex-wrap:wrap;gap:6px 8px}
+.summary-teammates span{max-width:100%;overflow-wrap:anywhere;padding:5px 9px;border-radius:5px;background:#f4f6fa;color:#63738a;font-size:12px;line-height:1.5}
+@media(max-width:680px){.summary-middle{gap:12px}.summary-teammates{flex-basis:100%}.summary-teammates span{font-size:10px;padding:4px 7px}}
