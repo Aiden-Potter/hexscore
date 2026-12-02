@@ -80,7 +80,7 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
         if(req.method==='GET'&&route==='/api/state'){
           const state=store.read();
           state.favorites=(state.favorites??[]).filter(f=>f.userId===user?.id);
-          if(!user){state.haidouEstimates=[];delete state.uploadOwner;const ids=new Set(state.players.filter(p=>p.demo).map(p=>p.id));state.players=state.players.filter(p=>p.demo);state.matches=state.matches.filter(m=>ids.has(m.playerId));state.reviews=state.reviews.filter(r=>ids.has(r.playerId)&&r.authorId.startsWith('sample-author-'));state.parties=[];}
+          if(!user){state.haidouEstimates=[];delete state.uploadOwner;const ids=new Set(state.players.filter(p=>p.demo).map(p=>p.id));state.players=state.players.filter(p=>p.demo);state.matches=state.matches.filter(m=>ids.has(m.playerId));const demoGames=new Set(state.matches.map(m=>m.id));state.reviews=state.reviews.filter(r=>demoGames.has(r.matchId)&&r.authorId.startsWith('sample-author-'));state.parties=[];}
           return send(200,{...state,profile:user??{id:'guest',name:'访客'},user,hasAccounts:auth.count()>0,requiresInvite:!!inviteCode,hosted:!!external,writeKey,connected:!!currentSession?.hexToken,collector:user?collector.status():undefined,queries:user?queries.status():undefined,sgpRegions:user?Object.keys(SGP_REGIONS):undefined});
         }
         if(req.method==='POST'&&(route==='/api/auth/login'||route==='/api/auth/register')){
@@ -249,7 +249,7 @@ export async function createServer({dataDir=path.join(ROOT,'data'),upstreamFetch
       }
       if(req.method!=='GET')fail('不支持此请求',405);
       const staticPath=route==='/'?'index.html':route.slice(1);
-      if(!/^(index\.html|game-catalog\.json|app\.js|scoring\.js|squad-stats\.js|haidou\.js|hexbox-score\.js|style\.css|assets\/[A-Za-z0-9_-]+\.(png|jpg|svg))$/.test(staticPath))fail('页面不存在',404);
+      if(!/^(index\.html|game-catalog\.json|app\.js|scoring\.js|review-targets\.js|squad-stats\.js|haidou\.js|hexbox-score\.js|style\.css|assets\/[A-Za-z0-9_-]+\.(png|jpg|svg))$/.test(staticPath))fail('页面不存在',404);
       try{const content=await readFile(path.join(ROOT,'public',staticPath));send(200,content,mime[path.extname(staticPath)]??'application/octet-stream');}catch(e){if(e.code==='ENOENT')fail('资源不存在',404);throw e;}
     }catch(e){send(e.status??500,{error:e.status?e.message:'本地保存失败，请检查磁盘空间和文件权限'});}
   });

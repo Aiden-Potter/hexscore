@@ -1,0 +1,34 @@
+name: Windows uploader
+on:
+  workflow_dispatch:
+  push:
+    paths: ['uploader/**', 'lib/**', 'scripts/build-uploader.mjs', 'package*.json', '.github/workflows/windows-uploader.yml']
+  pull_request:
+    paths: ['uploader/**', 'lib/**', 'scripts/build-uploader.mjs', 'package*.json', '.github/workflows/windows-uploader.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.9.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:uploader
+      - name: Check standalone executable without Node on PATH
+        shell: pwsh
+        run: |
+          $savedPath = $env:Path
+          try {
+            $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+            & .\dist\Hexscore-Uploader-win-x64.exe --self-test
+            if ($LASTEXITCODE -ne 0) { throw 'Standalone smoke test failed' }
+          } finally { $env:Path = $savedPath }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hexscore-Uploader-win-x64
+          path: dist/

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>对局锐评 · 上传助手</title><link rel="stylesheet" href="/ui.css"><script src="/ui.js" defer></script></head>
+<body><main>
+<header><span class="brand">对局锐评 <b>上传助手</b></span><a href="https://hex.67721342.xyz/" target="_blank" rel="noreferrer">打开车队网站 ↗</a></header>
+<section class="intro"><span class="eyebrow">打完一把，给兄弟们留点谈资。</span><h1>把这局，带回车队。</h1><p>登录英雄联盟，读取战绩，再上传到我们的网站。<br>只用网站账号，无需创建本地账号。</p><div class="destination">上传至 <strong>hex.67721342.xyz</strong></div></section>
+<div id="status" role="status" aria-live="polite">正在连接上传助手…</div>
+<section class="step" aria-labelledby="read-heading"><div class="step-heading"><span class="step-number">01</span><div><h2 id="read-heading">读取我的对局</h2><p>保持英雄联盟客户端登录，读取最近 20 场中的海克斯大乱斗。</p></div><button id="read" class="primary" disabled>读取对局</button></div><details class="advanced"><summary>无法找到游戏客户端？</summary><label>客户端目录（通常包含 LeagueClientUx.exe）<input id="client-directory" placeholder="例如 D:\英雄联盟\LeagueClient" maxlength="1024"></label><p>留空时自动检测。填写后点击「读取对局」重试。</p></details></section>
+<section id="selection" class="step" aria-labelledby="select-heading" hidden><div class="step-heading"><span class="step-number">02</span><div><h2 id="select-heading">选好本场素材</h2><p id="owner"></p></div></div><div class="selection-tools"><span id="count" aria-live="polite"></span><button id="select-all" class="text-button">全选</button><button id="select-none" class="text-button">清空</button></div><div id="games"></div><p class="hint">同一局只保留一份。你或其他队友重复上传会合并数据，保留已有评价和收藏。</p></section>
+<form id="upload-form" class="step" hidden><div class="step-heading"><span class="step-number">03</span><div><h2>用网站账号上传</h2><p>填写你在 hex.67721342.xyz 的账号，不是游戏账号。</p></div></div><div class="fields"><label>网站账号<input name="username" autocomplete="username" maxlength="32" required placeholder="网站账号名"></label><label>网站密码<input name="password" type="password" autocomplete="current-password" maxlength="128" required placeholder="网站登录密码"></label></div><p class="hint">助手不保存密码。还没有网站账号？<a href="https://hex.67721342.xyz/" target="_blank" rel="noreferrer">去网站注册 ↗</a></p><div id="form-error" role="alert"></div><button id="upload" type="submit" class="primary full" disabled>上传所选对局</button></form>
+<section id="success" class="success" hidden><h2>素材到位，等兄弟们开麦。</h2><p id="success-message"></p><a class="primary" href="https://hex.67721342.xyz/" target="_blank" rel="noreferrer">去网站看战绩 ↗</a></section>
+<footer><span>游戏凭据仅在本机读取，不随对局上传。</span><button id="quit" class="text-button" disabled>退出助手</button></footer>
+</main></body></html>

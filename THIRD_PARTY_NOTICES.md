@@ -1,5 +1,9 @@
 # 第三方资源与来源
 
+## Windows 上传助手运行时
+
+上传助手单文件程序内置 Node.js 26.9.0 官方运行时，Node 及其依赖的许可证嵌入程序并随分发包提供为 `NODE-LICENSE.txt`。构建工具 esbuild 使用 MIT 许可，仅作为开发依赖，不要求使用者安装。Node 原始许可见 https://github.com/nodejs/node/blob/v26.9.0/LICENSE 。
+
 ## 游戏图标与文本
 
 `public/assets/` 中的英雄、装备、召唤师技能和强化图标，以及 `public/game-catalog.json`、`lib/champions.json` 中的游戏名称、描述和目录数据，来自 Riot Games 的游戏资源 / Data Dragon / 本机游戏客户端。相关游戏美术、文本及商标属于其各自权利人，不由本项目以 MIT 许可证重新授权。

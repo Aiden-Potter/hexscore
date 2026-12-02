@@ -7,10 +7,15 @@
   "scripts": {
     "start": "node server.mjs",
     "worker": "node worker.mjs",
+    "uploader": "node uploader/main.mjs",
+    "build:uploader": "node scripts/build-uploader.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
 }

@@ -27,3 +27,5 @@ Thumbs.db
 *.dmp
 playwright-report/
 test-results/
+dist/
+.build/
